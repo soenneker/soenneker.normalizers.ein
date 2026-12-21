@@ -1,9 +1,7 @@
 ﻿using Microsoft.Extensions.Logging;
-using Soenneker.Extensions.String;
 using Soenneker.Normalizers.Base;
 using Soenneker.Normalizers.Ein.Abstract;
 using System;
-using System.Runtime.CompilerServices;
 
 namespace Soenneker.Normalizers.Ein;
 
@@ -16,19 +14,29 @@ public sealed class EinNormalizer : BaseNormalizer<string?, string?>, IEinNormal
 
     protected override string? NormalizeCore(string? input)
     {
-        if (input.IsNullOrWhiteSpace())
+        if (input is null || input.Length is < 9 or > 20)
             return null;
 
-        // Short-circuit obviously invalid inputs
-        if ((uint)input.Length < 9 || input.Length > 20)
-            return null;
+        if (input.Length == 9)
+        {
+            if (input.AsSpan().ContainsAnyExceptInRange('0', '9'))
+                return null;
+
+            return Format(input);
+        }
+
+        if (input.Length == 10 && input[2] == '-')
+        {
+            return char.IsAsciiDigit(input[0]) && char.IsAsciiDigit(input[1]) &&
+                   !input.AsSpan(3).ContainsAnyExceptInRange('0', '9') ? input : null;
+        }
 
         Span<char> digits = stackalloc char[9];
         int count = 0;
 
         foreach (char c in input)
         {
-            if (IsAsciiDigit(c))
+            if (char.IsAsciiDigit(c))
             {
                 if ((uint)count >= 9u)
                     return null; // Too many digits
@@ -36,13 +44,11 @@ public sealed class EinNormalizer : BaseNormalizer<string?, string?>, IEinNormal
             }
         }
 
-        if (count != 9)
-            return null;
+        return count == 9 ? Format(digits) : null;
+    }
 
-        // One allocation: "12-3456789"
-        if (input.Length == 10 && input[2] == '-')
-            return input;
-
+    private static string Format(ReadOnlySpan<char> digits)
+    {
         return string.Create(10, digits, static (dst, d) =>
         {
             dst[0] = d[0];
@@ -52,7 +58,4 @@ public sealed class EinNormalizer : BaseNormalizer<string?, string?>, IEinNormal
              .CopyTo(dst.Slice(3));
         });
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsAsciiDigit(char c) => (uint)(c - '0') <= 9;
 }
